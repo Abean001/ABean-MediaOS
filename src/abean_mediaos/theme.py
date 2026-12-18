@@ -1,108 +1,176 @@
-"""Unified visual design tokens for ABean MediaOS."""
+"""Material 3 / Leanback design tokens for ABean MediaOS."""
 
 from __future__ import annotations
 
-# Near-black cinema palette (avoid purple / cream / terracotta AI defaults)
-BG = "#07080A"
-BG_ELEVATED = "#101218"
-BG_FOCUS = "#1A1D27"
+# Surfaces (near-black tonal elevation — no photo backgrounds)
+BG = "#0F0F12"
+BG_ELEVATED = "#1B1B1F"
+BG_CONTAINER = "#232329"
+BG_FOCUS_FILL = "#2C2C34"
 FG = "#E8EAED"
-FG_DIM = "#8B909A"
-FG_MUTED = "#5C616B"
-ACCENT = "#C6A45A"
-ACCENT_DIM = "#8A7340"
-DANGER = "#C45C5C"
-OK = "#6FAE7A"
-FOCUS_RING = "#E2C57A"
-CLOCK_DIM = "#3A3F4A"
+FG_DIM = "#9AA0A6"
+FG_MUTED = "#5F6368"
+ACCENT = "#8AB4F8"  # Material blue accent for progress / badges
+FOCUS_BORDER = "#F1F3F4"
+DANGER = "#F28B82"
+OK = "#81C995"
+CLOCK_DIM = "#3A3D4A"
+CLOCK_DATE = "#2A2D36"
 
-RADIUS = 6
+RADIUS = 14
+RADIUS_SM = 10
 FOCUS_WIDTH = 3
-NAV_BUTTON_MIN_H = 96
-NAV_BUTTON_MIN_W = 200
-TRANSITION_MS = 200
+FOCUS_SCALE = 1.10
+TRANSITION_MS = 180
 SCREENSAVER_IDLE_SEC = 180
+OVERSCAN_PCT = 0.05
+BODY_PX = 24
+TITLE_PX = 32
+HERO_TITLE_PX = 48
+
+# Card geometry @ 1280x720
+LANDSCAPE_W = 280
+LANDSCAPE_H = 158  # ~16:9
+POSTER_W = 160
+POSTER_H = 240  # 2:3
+APP_TILE = 132
 
 CSS = f"""
-window, .abean-root {{
+@define-color abean_bg {BG};
+@define-color abean_surface {BG_ELEVATED};
+@define-color abean_container {BG_CONTAINER};
+@define-color abean_fg {FG};
+@define-color abean_fg_dim {FG_DIM};
+@define-color abean_fg_muted {FG_MUTED};
+@define-color abean_accent {ACCENT};
+@define-color abean_focus {FOCUS_BORDER};
+
+window, .abean-root, .abean-screen {{
+  background-color: @abean_bg;
+  color: @abean_fg;
+  font-family: 'Roboto', 'Noto Sans', sans-serif;
+  font-size: {BODY_PX}px;
+}}
+.abean-screen {{
+  /* Opaque so Gtk.Stack crossfade never shows the previous screen through */
   background-color: {BG};
-  color: {FG};
-  font-family: 'Sora', 'Noto Sans', sans-serif;
-  font-size: 22px;
 }}
-.abean-brand {{
-  font-family: 'Sora', 'Noto Sans', sans-serif;
-  font-weight: 700;
-  font-size: 58px;
-  color: {FG};
-  letter-spacing: 0.5px;
+.abean-status {{
+  background-color: transparent;
+  min-height: 48px;
 }}
-.abean-brand-sub {{
-  font-size: 18px;
-  color: {ACCENT};
-  letter-spacing: 6px;
+.abean-status-clock {{
+  font-family: 'Roboto', 'Noto Sans', sans-serif;
+  font-size: 20px;
   font-weight: 500;
+  color: @abean_fg_dim;
+}}
+.abean-row-title {{
+  font-size: 28px;
+  font-weight: 500;
+  color: @abean_fg;
+  margin-bottom: 10px;
+}}
+.abean-hero-title {{
+  font-size: {HERO_TITLE_PX}px;
+  font-weight: 500;
+  color: @abean_fg;
+}}
+.abean-hero-meta {{
+  font-size: {BODY_PX}px;
+  color: @abean_fg_dim;
+}}
+.abean-hero-desc {{
+  font-size: 22px;
+  color: @abean_fg_dim;
 }}
 .abean-headline {{
-  font-size: 36px;
-  font-weight: 600;
-  color: {FG};
+  font-size: {TITLE_PX}px;
+  font-weight: 500;
+  color: @abean_fg;
 }}
 .abean-body {{
+  font-size: {BODY_PX}px;
+  color: @abean_fg_dim;
+}}
+.abean-caption {{
+  font-size: 18px;
+  color: @abean_fg_muted;
+}}
+.abean-card-label {{
+  font-size: 20px;
+  font-weight: 500;
+  color: @abean_fg;
+}}
+.abean-card-sub {{
+  font-size: 16px;
+  color: @abean_fg_dim;
+}}
+.abean-badge {{
+  font-size: 12px;
+  font-weight: 700;
+  color: @abean_fg;
+  background-color: alpha(@abean_bg, 0.72);
+  border-radius: 6px;
+  padding: 2px 6px;
+}}
+.abean-cta {{
+  background-color: @abean_fg;
+  color: @abean_bg;
+  border-radius: {RADIUS_SM}px;
+  padding: 12px 28px;
   font-size: 22px;
-  color: {FG_DIM};
+  font-weight: 500;
 }}
-.abean-mono {{
-  font-family: 'IBM Plex Mono', 'Noto Sans Mono', monospace;
-  font-size: 15px;
-  color: {FG_MUTED};
+.abean-cta.focused, .abean-cta:focus {{
+  background-color: lighter(@abean_fg);
+  border: {FOCUS_WIDTH}px solid @abean_focus;
 }}
-.abean-tile {{
-  background-color: {BG_ELEVATED};
-  border-radius: {RADIUS}px;
-  border: {FOCUS_WIDTH}px solid transparent;
-  padding: 22px 26px;
-  min-height: {NAV_BUTTON_MIN_H}px;
-  min-width: {NAV_BUTTON_MIN_W}px;
+.abean-settings-cat {{
+  background-color: transparent;
+  border-radius: {RADIUS_SM}px;
+  padding: 16px 20px;
+  font-size: {BODY_PX}px;
+  color: @abean_fg_dim;
 }}
-.abean-tile:focus, .abean-tile.focused {{
-  background-color: {BG_FOCUS};
-  border: {FOCUS_WIDTH}px solid {FOCUS_RING};
-  color: {FG};
+.abean-settings-cat.focused, .abean-settings-cat:focus {{
+  background-color: @abean_container;
+  color: @abean_fg;
 }}
-.abean-tile-title {{
-  font-size: 26px;
-  font-weight: 600;
-  color: {FG};
+.abean-settings-row {{
+  background-color: transparent;
+  border-radius: {RADIUS_SM}px;
+  padding: 18px 22px;
+  min-height: 64px;
 }}
-.abean-tile-sub {{
-  font-size: 17px;
-  color: {FG_DIM};
-}}
-.abean-bar {{
-  background-color: rgba(7, 8, 10, 0.92);
-}}
-.abean-clock {{
-  font-family: 'Sora', 'Noto Sans', sans-serif;
-  font-weight: 300;
-  font-size: 104px;
-  color: {CLOCK_DIM};
-}}
-.abean-accent {{
-  color: {ACCENT};
+.abean-settings-row.focused, .abean-settings-row:focus {{
+  background-color: @abean_container;
 }}
 entry.abean-search {{
-  background-color: {BG_ELEVATED};
-  color: {FG};
-  border: 1px solid #2A2E3A;
-  border-radius: {RADIUS}px;
-  padding: 14px 18px;
-  font-size: 22px;
-  caret-color: {ACCENT};
+  background-color: @abean_surface;
+  color: @abean_fg;
+  border: 1px solid transparent;
+  border-radius: 24px;
+  padding: 10px 18px;
+  font-size: 20px;
+  min-width: 56px;
 }}
 entry.abean-search:focus {{
-  border: {FOCUS_WIDTH}px solid {FOCUS_RING};
-  background-color: {BG_FOCUS};
+  border: {FOCUS_WIDTH}px solid @abean_focus;
+  background-color: @abean_container;
+  min-width: 420px;
+}}
+.abean-clock {{
+  font-family: 'Roboto', 'Noto Sans', sans-serif;
+  font-weight: 200;
+  font-size: 96px;
+  color: {CLOCK_DIM};
+}}
+.abean-clock-date {{
+  font-family: 'Roboto', 'Noto Sans', sans-serif;
+  font-weight: 300;
+  font-size: 22px;
+  color: {CLOCK_DATE};
 }}
 scrollbar, scrollbar * {{
   background-color: transparent;

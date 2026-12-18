@@ -1,4 +1,4 @@
-"""Jellyfin browse / continue watching / search UI."""
+"""Jellyfin Leanback browse: details pane + poster grid / rows."""
 
 from __future__ import annotations
 
@@ -11,8 +11,9 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gtk, Pango
 
+from abean_mediaos import theme
 from abean_mediaos.jellyfin import JellyfinClient, JellyfinError
-from abean_mediaos.ui.widgets import FocusRow, FocusTile, Watermark
+from abean_mediaos.ui.widgets import FocusRow, LandscapeCard, PosterCard, StatusBar, overscan_margin
 
 log = logging.getLogger(__name__)
 
@@ -24,59 +25,116 @@ class JellyfinView(Gtk.Box):
         on_play: Callable[[dict[str, Any]], None],
         on_back: Callable[[], None],
         on_status: Callable[[str], None] | None = None,
+        on_settings: Callable[[], None] | None = None,
     ) -> None:
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=16)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         self.client = client
         self.on_play = on_play
         self.on_back = on_back
         self.on_status = on_status or (lambda _s: None)
-        self.set_margin_top(36)
-        self.set_margin_bottom(28)
-        self.set_margin_start(48)
-        self.set_margin_end(48)
-        self._item_tiles: list[FocusTile] = []
+        self.get_style_context().add_class("abean-screen")
+        mx, my = overscan_margin()
+        self.set_margin_top(my)
+        self.set_margin_bottom(my)
+        self.set_margin_start(mx)
+        self.set_margin_end(mx)
+
+        self._item_tiles: list = []
         self._last_focus_title: str | None = None
         self._libraries: list[dict[str, Any]] = []
-        self._mode = "root"  # root|library|search
+        self._mode = "root"
         self._current_library: dict[str, Any] | None = None
 
-        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
-        title = Gtk.Label(label="Jellyfin")
-        title.get_style_context().add_class("abean-headline")
-        title.set_halign(Gtk.Align.START)
-        header.pack_start(title, True, True, 0)
-        brand = Watermark()
-        header.pack_end(brand, False, False, 0)
-        self.pack_start(header, False, False, 0)
-
-        self.status = Gtk.Label(label="")
-        self.status.get_style_context().add_class("abean-body")
-        self.status.set_halign(Gtk.Align.START)
+        self.status = StatusBar(
+            on_search=self.focus_search,
+            on_settings=on_settings,
+        )
+        self.status.set_title("Jellyfin")
         self.pack_start(self.status, False, False, 0)
 
+        # Compact search that expands on focus
         self.search_entry = Gtk.Entry()
-        self.search_entry.set_placeholder_text("Search library…")
-        self.search_entry.set_size_request(520, 52)
+        self.search_entry.set_placeholder_text("Search")
         self.search_entry.get_style_context().add_class("abean-search")
+        self.search_entry.set_size_request(64, 44)
+        self.search_entry.set_halign(Gtk.Align.START)
         self.search_entry.connect("activate", self._on_search)
+        self.search_entry.connect("focus-in-event", lambda *_: self.search_entry.set_size_request(440, 44) or False)
+        self.search_entry.connect("focus-out-event", lambda *_: self.search_entry.set_size_request(64, 44) or False)
         self.pack_start(self.search_entry, False, False, 0)
 
+        # Details pane (flat dark — no backdrop image)
+        self.details = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.details.set_size_request(-1, 130)
+        self.details_bg = Gtk.DrawingArea()
+        self.details_bg.set_size_request(-1, 130)
+        self.details_bg.connect("draw", self._draw_details_bg)
+        details_overlay = Gtk.Overlay()
+        details_overlay.add(self.details_bg)
+        details_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        details_inner.set_margin_start(8)
+        details_inner.set_margin_top(12)
+        details_inner.set_margin_end(8)
+        self.d_title = Gtk.Label(label="")
+        self.d_title.set_halign(Gtk.Align.START)
+        self.d_title.get_style_context().add_class("abean-headline")
+        self.d_title.set_ellipsize(Pango.EllipsizeMode.END)
+        self.d_meta = Gtk.Label(label="")
+        self.d_meta.set_halign(Gtk.Align.START)
+        self.d_meta.get_style_context().add_class("abean-body")
+        self.d_desc = Gtk.Label(label="")
+        self.d_desc.set_halign(Gtk.Align.START)
+        self.d_desc.set_line_wrap(True)
+        self.d_desc.set_max_width_chars(70)
+        self.d_desc.set_ellipsize(Pango.EllipsizeMode.END)
+        self.d_desc.set_lines(2)
+        self.d_desc.get_style_context().add_class("abean-caption")
+        details_inner.pack_start(self.d_title, False, False, 0)
+        details_inner.pack_start(self.d_meta, False, False, 0)
+        details_inner.pack_start(self.d_desc, False, False, 0)
+        details_overlay.add_overlay(details_inner)
+        self.pack_start(details_overlay, False, False, 0)
+
         self.scroll = Gtk.ScrolledWindow()
-        self.scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC)
-        self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        self.scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.list_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         self.scroll.add(self.list_box)
         self.pack_start(self.scroll, True, True, 0)
 
-        help_row = Gtk.Label(label="OK play · Back home · / search focus · Left/Right move")
-        help_row.get_style_context().add_class("abean-mono")
-        help_row.set_halign(Gtk.Align.START)
-        self.pack_end(help_row, False, False, 0)
-
         self.connect("key-press-event", self._on_key)
 
+    def _draw_details_bg(self, _w, cr) -> bool:
+        alloc = self.details_bg.get_allocation()
+        for i in range(24):
+            t = i / 24
+            r = 0.106 + (0.059 - 0.106) * t
+            g = 0.106 + (0.059 - 0.106) * t
+            b = 0.122 + (0.071 - 0.122) * t
+            cr.set_source_rgb(r, g, b)
+            cr.rectangle(0, alloc.height * t, alloc.width, alloc.height / 24 + 1)
+            cr.fill()
+        return False
+
+    def focus_search(self) -> None:
+        self.search_entry.grab_focus()
+
     def _set_status(self, text: str) -> None:
-        self.status.set_text(text)
         self.on_status(text)
+
+    def _set_details(self, item: dict[str, Any] | None) -> None:
+        if not item:
+            self.d_title.set_text("Jellyfin")
+            self.d_meta.set_text("")
+            self.d_desc.set_text("Browse libraries with the remote.")
+            return
+        self.d_title.set_text(item.get("Name") or "")
+        bits = [item.get("Type") or ""]
+        if item.get("VideoCodec"):
+            bits.append(str(item["VideoCodec"]))
+        if item.get("ProductionYear"):
+            bits.append(str(item["ProductionYear"]))
+        self.d_meta.set_text(" · ".join(b for b in bits if b))
+        self.d_desc.set_text(item.get("Overview") or "")
 
     def refresh(self) -> None:
         try:
@@ -89,11 +147,19 @@ class JellyfinView(Gtk.Box):
             self._set_status(f"Jellyfin error: {exc}")
             log.exception("jellyfin refresh failed")
 
+    def open_library_id(self, lib_id: str) -> None:
+        lib = next((x for x in self._libraries if x.get("Id") == lib_id), None)
+        if lib:
+            self._open_library(lib)
+        else:
+            self.refresh()
+            lib = next((x for x in self._libraries if x.get("Id") == lib_id), None)
+            if lib:
+                self._open_library(lib)
+
     def _quick_connect(self) -> None:
         self._set_status("Starting Quick Connect…")
         state = self.client.start_quick_connect()
-        self._set_status(f"Quick Connect code: {state.code} (auto-approved on mock)")
-        # Poll once — mock auto-approves
         polled = self.client.poll_quick_connect(state.secret)
         if not polled.authenticated:
             raise JellyfinError("Quick Connect was not approved")
@@ -105,82 +171,101 @@ class JellyfinView(Gtk.Box):
             self.list_box.remove(child)
         self._item_tiles.clear()
 
-    def _add_tile(self, title: str, subtitle: str, payload: dict[str, Any], kind: str) -> FocusTile:
-        tile = FocusTile(title, subtitle)
-        tile._payload = payload  # type: ignore[attr-defined]
-        tile._kind = kind  # type: ignore[attr-defined]
-
-        def _act(_t, p=payload, k=kind):
-            self._last_focus_title = p.get("Name") or title
-            if k == "library":
-                self._open_library(p)
-            elif k == "item":
-                self.on_play(p)
-            elif k == "back":
-                self.refresh()
-
-        tile.connect("activated", _act)
-        tile.connect("key-press-event", self._tile_nav)
-        self.list_box.pack_start(tile, False, False, 0)
-        self._item_tiles.append(tile)
-        return tile
+    def _art(self, item_id: str, w: int = 320) -> str | None:
+        try:
+            return self.client.artwork_url(item_id, max_width=w)
+        except Exception:
+            return None
 
     def _render_root(self, resume: list[dict[str, Any]]) -> None:
         self._mode = "root"
         self._current_library = None
         self._clear_list()
+        self._set_details({"Name": "Jellyfin", "Overview": f"{len(self._libraries)} libraries available."})
+
         if resume:
-            hdr = Gtk.Label(label="Continue Watching")
-            hdr.get_style_context().add_class("abean-tile-title")
-            hdr.set_halign(Gtk.Align.START)
-            self.list_box.pack_start(hdr, False, False, 0)
+            row = FocusRow("Continue Watching")
+            self.list_box.pack_start(row, False, False, 0)
             for item in resume:
-                pos = (item.get("UserData") or {}).get("PlayedPercentage")
-                sub = f"Resume · {pos:.0f}%" if pos else "Resume"
-                self._add_tile(item.get("Name", "Item"), sub, item, "item")
-        hdr2 = Gtk.Label(label="Libraries")
-        hdr2.get_style_context().add_class("abean-tile-title")
-        hdr2.set_halign(Gtk.Align.START)
-        self.list_box.pack_start(hdr2, False, False, 8)
-        row = FocusRow()
-        self.list_box.pack_start(row, False, False, 0)
+                pct = ((item.get("UserData") or {}).get("PlayedPercentage") or 0) / 100.0
+                card = LandscapeCard(
+                    title=item.get("Name", "Item"),
+                    subtitle=f"Resume · {pct*100:.0f}%" if pct else "Resume",
+                    progress=pct,
+                    artwork_url=self._art(item["Id"], 560),
+                    payload=item,
+                )
+                card.connect("activated", lambda _c, it=item: self.on_play(it))
+                card.connect("focused-item", lambda _c, it=item: self._focus_item(it))
+                card.connect("key-press-event", self._grid_nav_proxy)
+                row.add_card(card)
+                self._item_tiles.append(card)
+
+        lib_row = FocusRow("Libraries")
+        self.list_box.pack_start(lib_row, False, False, 0)
         for lib in self._libraries:
-            ctype = lib.get("CollectionType") or lib.get("Type") or ""
-            tile = FocusTile(lib.get("Name", "Library"), str(ctype))
-            tile._payload = lib  # type: ignore[attr-defined]
-            tile._kind = "library"  # type: ignore[attr-defined]
+            card = LandscapeCard(
+                title=lib.get("Name", "Library"),
+                subtitle=str(lib.get("CollectionType") or ""),
+                payload=lib,
+                icon_fallback="library",
+            )
+            card.connect("activated", lambda _c, p=lib: self._open_library(p))
+            card.connect("focused-item", lambda _c, p=lib: self._focus_item(p))
+            card.connect("key-press-event", self._grid_nav_proxy)
+            lib_row.add_card(card)
+            self._item_tiles.append(card)
 
-            def _act(_t, p=lib):
-                self._last_focus_title = p.get("Name")
-                self._open_library(p)
-
-            tile.connect("activated", _act)
-            tile.connect("key-press-event", self._tile_nav)
-            row.add_tile(tile)
-            self._item_tiles.append(tile)
         self.list_box.show_all()
-        self._set_status(f"{len(self._libraries)} libraries · authorized views loaded")
+        self._set_status(f"{len(self._libraries)} libraries")
         self.restore_focus()
 
     def _open_library(self, lib: dict[str, Any]) -> None:
         self._mode = "library"
         self._current_library = lib
         self._clear_list()
-        self._add_tile("← Back to libraries", "", {}, "back")
+        self.status.set_title(lib.get("Name") or "Library")
         try:
             items = self.client.items(parent_id=lib["Id"])
         except JellyfinError as exc:
             self._set_status(str(exc))
             items = []
-        for item in items:
-            itype = item.get("Type", "")
-            codec = item.get("VideoCodec") or ""
-            sub = f"{itype}" + (f" · {codec}" if codec else "")
-            self._add_tile(item.get("Name", "Item"), sub, item, "item")
+
+        # Poster grid: rows of 5
+        per_row = 5
+        grid_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self.list_box.pack_start(grid_box, False, False, 0)
+        row: FocusRow | None = None
+        for i, item in enumerate(items):
+            if i % per_row == 0:
+                row = FocusRow("")
+                grid_box.pack_start(row, False, False, 0)
+            assert row is not None
+            year = str(item.get("ProductionYear") or "")
+            codec = str(item.get("VideoCodec") or "")
+            card = PosterCard(
+                title=item.get("Name", "Item"),
+                year=year,
+                codec=codec,
+                artwork_url=self._art(item["Id"], 320),
+                payload=item,
+            )
+            card.connect("activated", lambda _c, it=item: self.on_play(it))
+            card.connect("focused-item", lambda _c, it=item: self._focus_item(it))
+            card.connect("key-press-event", self._poster_nav)
+            row.add_card(card)
+            self._item_tiles.append(card)
+
         self.list_box.show_all()
         self._set_status(f"{lib.get('Name')}: {len(items)} items")
+        if items:
+            self._focus_item(items[0])
         if self._item_tiles:
             self._item_tiles[0].grab_focus()
+
+    def _focus_item(self, item: dict[str, Any]) -> None:
+        self._last_focus_title = item.get("Name")
+        self._set_details(item)
 
     def _on_search(self, entry: Gtk.Entry) -> None:
         term = entry.get_text().strip()
@@ -189,28 +274,48 @@ class JellyfinView(Gtk.Box):
             return
         self._mode = "search"
         self._clear_list()
-        self._add_tile("← Clear search", "", {}, "back")
         try:
             items = self.client.items(search=term, parent_id=None)
         except JellyfinError as exc:
             self._set_status(str(exc))
             items = []
+        row = FocusRow(f"Results for “{term}”")
+        self.list_box.pack_start(row, False, False, 0)
         for item in items:
-            self._add_tile(item.get("Name", "Item"), item.get("Type", ""), item, "item")
+            card = PosterCard(
+                title=item.get("Name", "Item"),
+                year=str(item.get("ProductionYear") or ""),
+                codec=str(item.get("VideoCodec") or ""),
+                artwork_url=self._art(item["Id"]),
+                payload=item,
+            )
+            card.connect("activated", lambda _c, it=item: self.on_play(it))
+            card.connect("focused-item", lambda _c, it=item: self._focus_item(it))
+            row.add_card(card)
+            self._item_tiles.append(card)
         self.list_box.show_all()
-        self._set_status(f"Search “{term}”: {len(items)} results")
         if self._item_tiles:
-            self._item_tiles[min(1, len(self._item_tiles) - 1)].grab_focus()
+            self._item_tiles[0].grab_focus()
 
-    def _tile_nav(self, tile: FocusTile, event) -> bool:
-        if not self._item_tiles:
+    def _grid_nav_proxy(self, tile, event):
+        return False
+
+    def _poster_nav(self, tile, event: Gdk.EventKey):
+        if not self._item_tiles or tile not in self._item_tiles:
             return False
         idx = self._item_tiles.index(tile)
+        per_row = 5
         if event.keyval in (Gdk.KEY_Down, Gdk.KEY_KP_Down):
-            self._item_tiles[(idx + 1) % len(self._item_tiles)].grab_focus()
-            return True
+            nxt = idx + per_row
+            if nxt < len(self._item_tiles):
+                self._item_tiles[nxt].grab_focus()
+                return True
         if event.keyval in (Gdk.KEY_Up, Gdk.KEY_KP_Up):
-            self._item_tiles[(idx - 1) % len(self._item_tiles)].grab_focus()
+            prv = idx - per_row
+            if prv >= 0:
+                self._item_tiles[prv].grab_focus()
+                return True
+            self.search_entry.grab_focus()
             return True
         return False
 
@@ -222,7 +327,7 @@ class JellyfinView(Gtk.Box):
                 self.on_back()
             return True
         if event.keyval == Gdk.KEY_slash:
-            self.search_entry.grab_focus()
+            self.focus_search()
             return True
         return False
 
@@ -234,7 +339,6 @@ class JellyfinView(Gtk.Box):
                 if t.title == self._last_focus_title:
                     t.grab_focus()
                     return
-        # Prefer first playable / continue item
         self._item_tiles[0].grab_focus()
 
     def remember_focus_from_item(self, item: dict[str, Any]) -> None:
