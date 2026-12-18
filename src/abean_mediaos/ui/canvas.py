@@ -20,14 +20,12 @@ class Vignette(Gtk.DrawingArea):
     def _draw(self, _widget, cr) -> bool:
         alloc = self.get_allocation()
         w, h = alloc.width, alloc.height
-        # #0F0F12 → slightly elevated center-top tonal wash (flat, not photographic)
+        # Google TV dark: near-black with a faint elevated band at the top
         for i in range(40):
             t = i / 40
-            # vertical: 0x1B1B1F at top → 0x0F0F12 at bottom
-            r = 0.106 + (0.059 - 0.106) * t
-            g = 0.106 + (0.059 - 0.106) * t
-            b = 0.122 + (0.071 - 0.122) * t
-            cr.set_source_rgb(r, g, b)
+            # #121212 → #000000
+            v = 0.071 * (1.0 - t)
+            cr.set_source_rgb(v, v, v)
             cr.rectangle(0, h * t, w, h / 40 + 1)
             cr.fill()
         return False

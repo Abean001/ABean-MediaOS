@@ -124,6 +124,7 @@ class HomeScreen(Gtk.Box):
                 progress=pct,
                 artwork_url=url,
                 payload=item,
+                icon_fallback="play",
             )
             card.connect("activated", lambda _c, it=item: self._play(it))
             card.connect("focused-item", lambda _c, it=item: self._set_hero(it))
@@ -135,14 +136,22 @@ class HomeScreen(Gtk.Box):
         else:
             self._set_hero(None)
 
+        lib_icons = {
+            "movies": "movie",
+            "tvshows": "tv",
+            "music": "music",
+            "homevideos": "camera",
+            "boxsets": "folder",
+        }
         for lib in libs:
+            ctype = str(lib.get("CollectionType") or "")
             card = LandscapeCard(
                 title=lib.get("Name", "Library"),
-                subtitle=str(lib.get("CollectionType") or ""),
+                subtitle=ctype,
                 progress=0,
                 artwork_url=None,
                 payload=lib,
-                icon_fallback="library",
+                icon_fallback=lib_icons.get(ctype, "library"),
             )
             card.connect(
                 "activated",

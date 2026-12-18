@@ -17,7 +17,7 @@ from gi.repository import Gdk, GdkPixbuf, GLib, GObject, Gtk, Pango
 
 from abean_mediaos import theme
 from abean_mediaos.ui.artwork import load_pixbuf_async
-from abean_mediaos.ui.icons import ICON_PAINTERS, IconDrawing
+from abean_mediaos.ui.icons import APP_PLATE_COLORS, ICON_PAINTERS, IconDrawing, load_icon_pixbuf, paint_icon_pixbuf
 
 
 def overscan_margin(width: int = 1280, height: int = 720) -> tuple[int, int]:
@@ -167,26 +167,46 @@ class LeanbackCard(Gtk.EventBox):
 
 
 class AppTile(LeanbackCard):
+    """Google TV–style app tile: colored rounded plate + FlatIcons glyph."""
+
     def __init__(self, title: str, icon_name: str, action: str) -> None:
-        super().__init__(theme.APP_TILE, theme.APP_TILE + 36, title=title)
+        super().__init__(theme.APP_TILE, theme.APP_TILE + 40, title=title)
         self.action = action
         self.icon_name = icon_name
+        self._pix = load_icon_pixbuf(icon_name, 128)
 
     def paint_content(self, cr, x, y, w, h, focused) -> None:
-        br, bg, bb = _hex_rgb(theme.BG_ELEVATED if not focused else theme.BG_CONTAINER)
-        icon_h = w * 0.72
-        self._rounded_fill(cr, x, y, w, icon_h, theme.RADIUS, br, bg, bb, 1.0)
-        painter = ICON_PAINTERS.get(self.icon_name)
-        if painter:
-            pad = w * 0.18
-            painter(cr, x + pad, y + pad, w - 2 * pad, icon_h - 2 * pad, 1.0 if focused else 0.85)
-        # Label
+        plate = w * 0.92
+        px = x + (w - plate) / 2
+        py = y
+        color = APP_PLATE_COLORS.get(self.icon_name, (0.18, 0.18, 0.20))
+        # Soft plate shadow when focused
+        if focused:
+            self._rounded_fill(cr, px + 2, py + 4, plate, plate, theme.RADIUS, 0, 0, 0, 0.45)
+        self._rounded_fill(cr, px, py, plate, plate, theme.RADIUS, *color, 1.0)
+        # FlatIcons glyph
+        icon_pad = plate * 0.22
+        if self._pix is not None:
+            paint_icon_pixbuf(
+                cr,
+                self._pix,
+                px + icon_pad,
+                py + icon_pad,
+                plate - 2 * icon_pad,
+                plate - 2 * icon_pad,
+                1.0 if focused else 0.92,
+            )
+        else:
+            painter = ICON_PAINTERS.get(self.icon_name)
+            if painter:
+                painter(cr, px + icon_pad, py + icon_pad, plate - 2 * icon_pad, plate - 2 * icon_pad, 1.0)
+        # Label — Google TV brightens on focus
         cr.select_font_face("Roboto", 0, 1 if focused else 0)
-        cr.set_font_size(18 if focused else 16)
+        cr.set_font_size(17 if focused else 15)
         fr, fg, fb = _hex_rgb(theme.FG if focused else theme.FG_DIM)
-        cr.set_source_rgba(fr, fg, fb, 1.0)
+        cr.set_source_rgba(fr, fg, fb, 1.0 if focused else 0.75)
         te = cr.text_extents(self._title)
-        cr.move_to(x + (w - te.width) / 2, y + icon_h + 22)
+        cr.move_to(x + (w - te.width) / 2, py + plate + 24)
         cr.show_text(self._title)
 
 
@@ -419,7 +439,7 @@ class HeroBanner(Gtk.EventBox):
     def __init__(self, on_play: Callable[[], None] | None = None) -> None:
         super().__init__()
         self.on_play = on_play
-        self.set_size_request(-1, 180)
+        self.set_size_request(-1, 160)
         self._title = "ABean MediaOS"
         self._meta = "Leanback launcher"
         self._desc = "Use the remote to browse apps and your Jellyfin libraries."

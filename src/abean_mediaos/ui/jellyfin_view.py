@@ -194,6 +194,7 @@ class JellyfinView(Gtk.Box):
                     progress=pct,
                     artwork_url=self._art(item["Id"], 560),
                     payload=item,
+                    icon_fallback="play",
                 )
                 card.connect("activated", lambda _c, it=item: self.on_play(it))
                 card.connect("focused-item", lambda _c, it=item: self._focus_item(it))
@@ -203,12 +204,20 @@ class JellyfinView(Gtk.Box):
 
         lib_row = FocusRow("Libraries")
         self.list_box.pack_start(lib_row, False, False, 0)
+        lib_icons = {
+            "movies": "movie",
+            "tvshows": "tv",
+            "music": "music",
+            "homevideos": "camera",
+            "boxsets": "folder",
+        }
         for lib in self._libraries:
+            ctype = str(lib.get("CollectionType") or "")
             card = LandscapeCard(
                 title=lib.get("Name", "Library"),
-                subtitle=str(lib.get("CollectionType") or ""),
+                subtitle=ctype,
                 payload=lib,
-                icon_fallback="library",
+                icon_fallback=lib_icons.get(ctype, "library"),
             )
             card.connect("activated", lambda _c, p=lib: self._open_library(p))
             card.connect("focused-item", lambda _c, p=lib: self._focus_item(p))
