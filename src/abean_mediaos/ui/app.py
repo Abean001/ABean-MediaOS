@@ -1,4 +1,4 @@
-"""Main application window and navigation controller."""
+"""Main application window and navigation controller (Leanback shell)."""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from abean_mediaos.ui.home import HomeScreen
 from abean_mediaos.ui.jellyfin_view import JellyfinView
 from abean_mediaos.ui.placeholders import PlaceholderScreen
 from abean_mediaos.ui.screensaver import Screensaver
+from abean_mediaos.ui.settings import SettingsScreen
 
 log = logging.getLogger(__name__)
 
@@ -43,11 +44,11 @@ class MediaOSApp(Gtk.Application):
         self.home: HomeScreen | None = None
         self.jellyfin: JellyfinView | None = None
         self.screensaver: Screensaver | None = None
+        self.settings: SettingsScreen | None = None
         self._idle_sec = int(self.cfg["screensaver"].get("idle_seconds", 180))
         self._last_input = time.monotonic()
         self._focus_return_action = "jellyfin"
         self._playing_item: dict[str, Any] | None = None
-        self._overlay: Gtk.InfoBar | None = None
 
     def do_activate(self) -> None:  # noqa: N802
         if self.window:
@@ -66,15 +67,22 @@ class MediaOSApp(Gtk.Application):
         )
 
         self.stack = Gtk.Stack()
-        self.stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
-        self.stack.set_transition_duration(int(self.cfg["ui"].get("transition_ms", theme.TRANSITION_MS)))
+        # Instant switch — opaque screens; avoids Leanback surfaces showing through
+        self.stack.set_transition_type(Gtk.StackTransitionType.NONE)
+        self.stack.set_transition_duration(0)
 
-        self.home = HomeScreen(self._on_home_action)
+        self.home = HomeScreen(
+            self._on_home_action,
+            client=self.client,
+            on_play_item=self._play_item,
+            on_open_search=self._home_search,
+        )
         self.jellyfin = JellyfinView(
             self.client,
             on_play=self._play_item,
             on_back=lambda: self._show("home", focus_home=True),
             on_status=lambda s: log.info("jellyfin: %s", s),
+            on_settings=lambda: self._show("settings"),
         )
         self.screensaver = Screensaver(
             timezone=self.cfg["screensaver"].get("timezone", "America/New_York"),
@@ -85,25 +93,25 @@ class MediaOSApp(Gtk.Application):
             "Fullscreen browser launches on demand and closes on exit to conserve RAM. "
             "ABean NOC shortcut and bookmarks will live here.",
             on_back=lambda: self._show("home", focus_action="browser"),
+            icon="browser",
         )
         youtube = PlaceholderScreen(
             "YouTube",
             "Opens YouTube TV in the browser when active. Your YouTube library is also "
             "available through Jellyfin → YouTube Library.",
             on_back=lambda: self._show("home", focus_action="youtube"),
+            icon="youtube",
         )
-        settings = PlaceholderScreen(
-            "Settings",
-            "Wi-Fi/Ethernet, display & sound, Jellyfin account, remote pairing, "
-            "screensaver, system info, updates, shutdown/reboot — Phase 2.",
+        self.settings = SettingsScreen(
             on_back=lambda: self._show("home", focus_action="settings"),
+            on_screensaver=self._enter_screensaver,
         )
 
         self.stack.add_named(self.home, "home")
         self.stack.add_named(self.jellyfin, "jellyfin")
         self.stack.add_named(browser, "browser")
         self.stack.add_named(youtube, "youtube")
-        self.stack.add_named(settings, "settings")
+        self.stack.add_named(self.settings, "settings")
         self.stack.add_named(self.screensaver, "screensaver")
 
         overlay = Gtk.Overlay()
@@ -123,9 +131,21 @@ class MediaOSApp(Gtk.Application):
             self.window.fullscreen()
 
         self._show("home", focus_home=True)
+        if self.home:
+            self.home.refresh_content()
         mem = snapshot()
-        log.info("Launcher RSS %.1f MB (idle budget 300 MB, under=%s)", mem.rss_mb, mem.under_idle_budget)
+        log.info(
+            "Launcher RSS %.1f MB (idle budget 300 MB, under=%s)",
+            mem.rss_mb,
+            mem.under_idle_budget,
+        )
         GLib.timeout_add_seconds(15, self._idle_check)
+
+    def _home_search(self) -> None:
+        self._show("jellyfin")
+        if self.jellyfin:
+            self.jellyfin.refresh()
+            self.jellyfin.focus_search()
 
     def _bump_idle(self, *_args):
         self._last_input = time.monotonic()
@@ -144,7 +164,6 @@ class MediaOSApp(Gtk.Application):
     def _on_global_key(self, _w, event: Gdk.EventKey):
         self._last_input = time.monotonic()
         name = self.stack.get_visible_child_name() if self.stack else ""
-        # Sound on arrow/OK
         if event.keyval in (
             Gdk.KEY_Left,
             Gdk.KEY_Right,
@@ -158,6 +177,9 @@ class MediaOSApp(Gtk.Application):
             self.sounds.play("move")
         elif event.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_space):
             self.sounds.play("select")
+        elif event.keyval == Gdk.KEY_slash and name == "home":
+            self._home_search()
+            return True
         elif event.keyval in (Gdk.KEY_Escape, Gdk.KEY_Back, Gdk.KEY_BackSpace):
             self.sounds.play("back")
             if name == "home":
@@ -165,14 +187,23 @@ class MediaOSApp(Gtk.Application):
             if name == "screensaver":
                 self._exit_screensaver()
                 return True
-            if name == "jellyfin":
-                return False  # handled by view
+            if name in {"jellyfin", "settings"}:
+                return False
             self._show("home", focus_home=True)
             return True
         return False
 
     def _on_home_action(self, action: str) -> None:
         self.sounds.play("select")
+        if action.startswith("jellyfin:"):
+            lib_id = action.split(":", 1)[1]
+            self._focus_return_action = "jellyfin"
+            self._show("jellyfin")
+            assert self.jellyfin
+            self.jellyfin.refresh()
+            if lib_id:
+                self.jellyfin.open_library_id(lib_id)
+            return
         self._focus_return_action = action
         if action == "jellyfin":
             self._show("jellyfin")
@@ -180,7 +211,11 @@ class MediaOSApp(Gtk.Application):
             self.jellyfin.refresh()
         elif action == "screensaver":
             self._enter_screensaver()
-        elif action in {"browser", "youtube", "settings"}:
+        elif action == "settings":
+            self._show("settings")
+            if self.settings:
+                self.settings.focus_default()
+        elif action in {"browser", "youtube"}:
             self._show(action)
             child = self.stack.get_child_by_name(action)
             if hasattr(child, "focus_default"):
@@ -211,8 +246,8 @@ class MediaOSApp(Gtk.Application):
         self._show("home", focus_home=True)
 
     def _play_item(self, item: dict[str, Any]) -> None:
-        assert self.jellyfin
-        self.jellyfin.remember_focus_from_item(item)
+        if self.jellyfin:
+            self.jellyfin.remember_focus_from_item(item)
         self._playing_item = item
         try:
             info = self.client.playback_info(

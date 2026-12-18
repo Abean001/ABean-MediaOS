@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Programmatic screenshots of major ABean MediaOS screens under Xvfb."""
+"""Programmatic screenshots of Leanback UI screens under Xvfb."""
 
 from __future__ import annotations
 
@@ -58,13 +58,17 @@ def main() -> int:
 
         def tick() -> bool:
             n = step["n"]
-            # Ensure window exists
             if app.window is None:
                 return True
             while Gtk.events_pending():
                 Gtk.main_iteration_do(False)
 
             if n == 0:
+                if app.home:
+                    app.home.refresh_content()
+                while Gtk.events_pending():
+                    Gtk.main_iteration_do(False)
+                time.sleep(0.4)
                 capture("01-home")
                 app._enter_screensaver()
             elif n == 1:
@@ -73,13 +77,16 @@ def main() -> int:
             elif n == 2:
                 app._on_home_action("jellyfin")
             elif n == 3:
+                time.sleep(0.5)
                 capture("03-jellyfin-home")
                 if app.jellyfin:
                     for t in app.jellyfin._item_tiles:
-                        if getattr(t, "_kind", "") == "library" and t.title == "Movies":
+                        payload = getattr(t, "payload", {})
+                        if payload.get("Name") == "Movies" or payload.get("Id") == "lib-movies":
                             t.emit("activated")
                             break
             elif n == 4:
+                time.sleep(0.5)
                 capture("04-jellyfin-movies")
                 app._on_home_action("settings")
             elif n == 5:
@@ -96,9 +103,8 @@ def main() -> int:
             return True
 
         def after_activate(_app):
-            GLib.timeout_add(500, tick)
+            GLib.timeout_add(700, tick)
 
-        # do_activate is invoked by run(); schedule after first activate
         app.connect("activate", after_activate)
         app.run([])
     finally:

@@ -37,6 +37,10 @@ Default Jellyfin URL: `http://192.168.1.2:8096` (configurable; never hard-coded 
 
 See [docs/superpowers/specs/2026-12-17-abean-mediaos-phase1-design.md](docs/superpowers/specs/2026-12-17-abean-mediaos-phase1-design.md).
 
+## Icons
+
+UI icons are from [Flaticon](https://www.flaticon.com) (see `assets/icons/ATTRIBUTION.md`). Dark mode only.
+
 ## License
 
 MIT

@@ -166,6 +166,7 @@ async def handle_playback_info(request: web.Request) -> web.Response:
     else:
         source["DirectStreamUrl"] = (
             f"/Videos/{item_id}/stream.mp4?Static=true&mediaSourceId={item_id}"
+            f"&api_key={ACCESS_TOKEN}"
         )
     return web.json_response(
         {

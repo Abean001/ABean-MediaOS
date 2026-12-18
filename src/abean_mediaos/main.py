@@ -41,25 +41,25 @@ def main(argv: list[str] | None = None) -> int:
     setup_logging(cfg.get("system", {}).get("log_level", "INFO"))
     _install_excepthook()
 
-    # Bundled Sora / IBM Plex Mono via fontconfig
+    # Prefer Roboto (Leanback / Material), then bundled fonts
     fonts = Path(__file__).resolve().parents[2] / "assets" / "fonts"
+    runtime_conf = Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))) / "abean-mediaos" / "fonts.conf"
+    runtime_conf.parent.mkdir(parents=True, exist_ok=True)
+    dirs = "<dir>/usr/share/fonts</dir>\n"
     if fonts.is_dir():
-        runtime_conf = Path(os.environ.get("XDG_CACHE_HOME", str(Path.home() / ".cache"))) / "abean-mediaos" / "fonts.conf"
-        runtime_conf.parent.mkdir(parents=True, exist_ok=True)
-        runtime_conf.write_text(
-            f"""<?xml version="1.0"?>
+        dirs += f"  <dir>{fonts}</dir>\n"
+    runtime_conf.write_text(
+        f"""<?xml version="1.0"?>
 <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
 <fontconfig>
-  <dir>{fonts}</dir>
+  {dirs}
   <alias><family>sans-serif</family>
-    <prefer><family>Sora</family><family>Noto Sans</family></prefer></alias>
-  <alias><family>monospace</family>
-    <prefer><family>IBM Plex Mono</family><family>Noto Sans Mono</family></prefer></alias>
+    <prefer><family>Roboto</family><family>Noto Sans</family><family>Sora</family></prefer></alias>
 </fontconfig>
 """,
-            encoding="utf-8",
-        )
-        os.environ["FONTCONFIG_FILE"] = str(runtime_conf)
+        encoding="utf-8",
+    )
+    os.environ["FONTCONFIG_FILE"] = str(runtime_conf)
 
     server = args.server
     if args.mock:
