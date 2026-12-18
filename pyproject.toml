@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "abean-mediaos"
+version = "1.0.0"
+description = "ABean MediaOS — lightweight TV media shell for Raspberry Pi"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "ABean", email = "help@abean.cc" }]
+dependencies = [
+  "requests>=2.31",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.4", "Pillow>=10.0"]
+mock = ["aiohttp>=3.9"]
+
+[project.scripts]
+abean-mediaos = "abean_mediaos.main:main"
+abean-mock-jellyfin = "mock_jellyfin.server:main"
+
+[tool.setuptools.packages.find]
+where = ["src", "."]
+include = ["abean_mediaos*", "mock_jellyfin*"]
+exclude = ["tests*", "scripts*", "docs*", "screenshots*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
